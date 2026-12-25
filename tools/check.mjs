@@ -57,6 +57,13 @@ try {
   else pass('BUILD_VERSION 与 package.json 一致')
   const ch = /const BUILD_CHANNEL = '([^']+)'/.exec(host)
   if (!ch) warn('找不到 BUILD_CHANNEL')
+  if (exists('README.md') && pkg) {
+    const readme = read('README.md')
+    const rm = /当前版本：\*\*([^*]+)\*\*/.exec(readme)
+    if (!rm) warn('README.md 里找不到「当前版本」标记')
+    else if (rm[1] !== pkg.version) fail(`README.md 版本(${rm[1]}) 与 package.json(${pkg.version}) 不一致`)
+    else pass('README.md 版本与 package.json 一致')
+  }
 } catch (err) {
   fail('读取 lib/index.js 失败：' + err.message)
 }

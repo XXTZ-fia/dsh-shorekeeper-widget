@@ -10,7 +10,7 @@
 ![启动动画预览](docs/intro-preview.png)
 
 - 许可证：代码 MIT；素材见 [PROVENANCE.md](PROVENANCE.md)
-- 当前版本：**1.2.0**（见 [CHANGELOG.md](CHANGELOG.md)）
+- 当前版本：**1.3.0**（见 [CHANGELOG.md](CHANGELOG.md)）
 
 ---
 

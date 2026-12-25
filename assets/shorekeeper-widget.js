@@ -1691,6 +1691,11 @@ usageRecBtn.addEventListener('click', function (e) {
   e.stopPropagation()
   // v793：「关于/自检」打开时，这个底部按钮也是「‹ 返回」
   if (aboutPanelOpen) { hideAboutSub(); return }
+  if (typeof openUsageDashboard === 'function') {
+    try { menuBox.style.display = 'none' } catch (err) {}
+    openUsageDashboard()
+    return
+  }
   toggleUsagePanel()
 })
 // —— 任务结束音(与按下/松开共用音效库;开启才可选,默认取已导入的 entity) ——
@@ -19240,9 +19245,10 @@ function skdwIntroPickQuality() {
   } catch (err) {}
   return 'hd'
 }
-// 主题插件（@local/dsh-shorekeeper-startup）在场：它播自己的影片，我们不抢
+// 主题插件（@local/dsh-shorekeeper-startup）或桌面端原生开屏在场：它播自己的影片，我们不抢
 function skdwIntroOtherSplash() {
   try {
+    if (window.__dshskNativeSplash === true && /\bElectron\//i.test(navigator.userAgent)) return true
     if (document.documentElement.classList.contains('dshsk-theme-on')) return true
     return !!document.querySelector('.dshsk-root, .dshsk-boot-veil')
   } catch (err) { return false }
@@ -23146,6 +23152,494 @@ function pollLastTurn() {
       })
       .catch(function () {})
   } catch (err) {}
+}
+// ===== 双账本暗色毛玻璃记账面板（官方充值 vs OpenCode Go 订阅套餐）=====
+var skdwDashMask = null
+var skdwDashTab = 'overview'
+var skdwDashFilter = ''
+var skdwDashData = null
+function skdwDashEnsureStyle() {
+  if (document.getElementById('skdw-dash-style')) return
+  var st = document.createElement('style')
+  st.id = 'skdw-dash-style'
+  st.textContent = [
+    '.skdw-dash-mask{position:fixed;inset:0;z-index:26500;display:flex;align-items:center;justify-content:center;background:rgba(4,7,15,.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);padding:18px;box-sizing:border-box;color-scheme:dark;font-family:"Segoe UI","PingFang SC","Microsoft YaHei UI",sans-serif}',
+    '.skdw-dash{width:min(760px,96vw);max-height:min(86vh,760px);display:flex;flex-direction:column;background:linear-gradient(165deg,rgba(12,18,34,.94),rgba(7,11,22,.96));border:1px solid rgba(130,190,255,.22);border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.04) inset;color:#e5eefc;overflow:hidden}',
+    '.skdw-dash-hd{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid rgba(130,190,255,.12);background:rgba(255,255,255,.02)}',
+    '.skdw-dash-title{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:700;letter-spacing:.03em;color:#f0f6ff}',
+    '.skdw-dash-pill{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;border:1px solid transparent}',
+    '.skdw-dash-pill.valley{color:#7dd3fc;background:rgba(56,189,248,.12);border-color:rgba(56,189,248,.28)}',
+    '.skdw-dash-pill.peak{color:#fbbf24;background:rgba(245,158,11,.13);border-color:rgba(245,158,11,.3)}',
+    '.skdw-dash-acts{display:flex;align-items:center;gap:8px}',
+    '.skdw-dash-btn{border:1px solid rgba(148,185,255,.2);background:rgba(255,255,255,.04);color:#cbd9f4;border-radius:8px;padding:5px 10px;font-size:12px;cursor:pointer;transition:background .15s,border-color .15s}',
+    '.skdw-dash-btn:hover{background:rgba(120,185,255,.14);border-color:rgba(148,195,255,.42);color:#fff}',
+    '.skdw-dash-close{width:28px;height:28px;padding:0;font-size:16px;line-height:1}',
+    '.skdw-dash-body{padding:14px 18px 18px;overflow-y:auto;display:flex;flex-direction:column;gap:14px;scrollbar-width:thin;scrollbar-color:rgba(148,185,255,.22) transparent}',
+    '.skdw-dash-body::-webkit-scrollbar{width:6px}',
+    '.skdw-dash-body::-webkit-scrollbar-thumb{background:rgba(148,185,255,.22);border-radius:3px}',
+    '.skdw-dash-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}',
+    '@media(max-width:600px){.skdw-dash-kpis{grid-template-columns:1fr}}',
+    '.skdw-dash-kpi{padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.035);border:1px solid rgba(148,185,255,.14);display:flex;flex-direction:column;gap:4px}',
+    '.skdw-dash-kpi.payg{background:linear-gradient(145deg,rgba(56,189,248,.1),rgba(255,255,255,.02));border-color:rgba(56,189,248,.24)}',
+    '.skdw-dash-kpi.plan{background:linear-gradient(145deg,rgba(167,139,250,.11),rgba(255,255,255,.02));border-color:rgba(167,139,250,.26)}',
+    '.skdw-dash-kpi-lbl{font-size:11px;color:#93a8cd;display:flex;align-items:center;justify-content:space-between;gap:6px}',
+    '.skdw-dash-kpi-val{font-size:21px;font-weight:800;letter-spacing:-.01em;color:#f8fbff;font-variant-numeric:tabular-nums}',
+    '.skdw-dash-kpi-sub{font-size:11px;color:#8ea3c7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.skdw-dash-tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid rgba(130,190,255,.12);padding-bottom:10px}',
+    '.skdw-dash-tab{border:1px solid rgba(148,185,255,.14);background:rgba(255,255,255,.025);color:#9fb2d4;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:600;cursor:pointer;transition:all .15s}',
+    '.skdw-dash-tab:hover{color:#e5eefc;border-color:rgba(148,185,255,.32)}',
+    '.skdw-dash-tab.on{color:#08111f;background:linear-gradient(135deg,#7dd3fc,#60a5fa);border-color:transparent}',
+    '.skdw-dash-card{padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.028);border:1px solid rgba(148,185,255,.12);display:flex;flex-direction:column;gap:8px}',
+    '.skdw-dash-card-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:700;color:#cfe0ff}',
+    '.skdw-dash-legend{display:flex;align-items:center;gap:10px;font-size:11px;color:#8ea3c7;font-weight:500}',
+    '.skdw-dash-dot{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:middle}',
+    '.skdw-dash-bars{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;align-items:end;height:112px;padding-top:10px}',
+    '.skdw-dash-barcol{display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end;min-width:0}',
+    '.skdw-dash-barstack{width:100%;max-width:34px;flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;min-height:10px}',
+    '.skdw-dash-seg{width:100%;border-radius:3px;min-height:0;transition:height .25s ease}',
+    '.skdw-dash-seg.payg{background:linear-gradient(180deg,#38bdf8,#2563eb)}',
+    '.skdw-dash-seg.plan{background:linear-gradient(180deg,#c4b5fd,#7c3aed)}',
+    '.skdw-dash-seg.legacy{background:rgba(148,163,184,.55)}',
+    '.skdw-dash-barlbl{font-size:10px;color:#8ea3c7;font-variant-numeric:tabular-nums}',
+    '.skdw-dash-baramt{font-size:10px;color:#cbd9f4;font-variant-numeric:tabular-nums}',
+    '.skdw-dash-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 8px;border-radius:8px;background:rgba(255,255,255,.022);font-size:12px}',
+    '.skdw-dash-row:hover{background:rgba(120,185,255,.07)}',
+    '.skdw-dash-row-l{display:flex;align-items:center;gap:7px;min-width:0;flex:1}',
+    '.skdw-dash-model{color:#e6efff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.skdw-dash-tag{flex:0 0 auto;font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;border:1px solid transparent}',
+    '.skdw-dash-tag.payg{color:#7dd3fc;background:rgba(56,189,248,.14);border-color:rgba(56,189,248,.28)}',
+    '.skdw-dash-tag.plan{color:#c4b5fd;background:rgba(167,139,250,.15);border-color:rgba(167,139,250,.32)}',
+    '.skdw-dash-tag.legacy{color:#94a3b8;background:rgba(148,163,184,.12);border-color:rgba(148,163,184,.25)}',
+    '.skdw-dash-row-r{display:flex;align-items:center;gap:10px;flex:0 0 auto;font-variant-numeric:tabular-nums;color:#b7c9e8;font-size:11px}',
+    '.skdw-dash-cost{font-size:12px;font-weight:700;color:#f4f8ff}',
+    '.skdw-dash-cost.plan{color:#c4b5fd}',
+    '.skdw-dash-ratio{height:4px;border-radius:999px;background:rgba(255,255,255,.06);overflow:hidden;margin-top:3px}',
+    '.skdw-dash-ratio>i{display:block;height:100%;border-radius:999px}',
+    '.skdw-dash-search{width:100%;box-sizing:border-box;border:1px solid rgba(148,185,255,.22);background:rgba(4,9,20,.65);color:#e5eefc;border-radius:8px;padding:7px 10px;font-size:12px;outline:none}',
+    '.skdw-dash-search:focus{border-color:#60a5fa}',
+    '.skdw-dash-provs{display:flex;flex-wrap:wrap;gap:8px}',
+    '.skdw-dash-prov{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;border:1px solid rgba(148,185,255,.18);background:rgba(255,255,255,.03);font-size:11px;color:#dbe8ff;cursor:pointer}',
+    '.skdw-dash-prov:hover{border-color:rgba(148,195,255,.45);background:rgba(120,185,255,.1)}',
+    '.skdw-dash-empty{text-align:center;color:#7e93b8;font-size:12px;padding:18px 8px}',
+    '.skdw-dash-dayhd{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;color:#cfe0ff;padding:6px 4px;border-bottom:1px solid rgba(148,185,255,.1);cursor:pointer}',
+    '.skdw-dash-dayhd:hover{color:#fff}',
+  ].join('\n')
+  document.head.appendChild(st)
+}
+function skdwDashFmtMoney(v) {
+  var n = Number(v)
+  if (!isFinite(n)) return '¥0.00'
+  if (Math.abs(n) > 0 && Math.abs(n) < 0.01) return '¥' + n.toFixed(4)
+  return '¥' + n.toFixed(2)
+}
+function skdwDashFmtTok(n) {
+  var v = Number(n) || 0
+  if (v >= 1e6) return (v / 1e6).toFixed(2) + 'M'
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + 'K'
+  return String(Math.round(v))
+}
+function skdwDashTag(billing, provider) {
+  var t = document.createElement('span')
+  var cls = billing === 'plan' ? 'plan' : (billing === 'payg' ? 'payg' : 'legacy')
+  t.className = 'skdw-dash-tag ' + cls
+  if (billing === 'plan') t.textContent = provider === 'opencode-go' ? 'Go' : (provider || '套餐')
+  else if (billing === 'payg') t.textContent = provider === 'deepseek' || !provider ? '官方' : provider
+  else t.textContent = '旧记录'
+  return t
+}
+function skdwDashToggleProvider(provId, curBilling) {
+  var next = curBilling === 'plan' ? 'payg' : 'plan'
+  var patch = { providerBilling: {} }
+  patch.providerBilling[provId] = next
+  fetch('/dsh-shorekeeper/usage-settings.json', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  })
+    .then(function (r) { return r.json() })
+    .then(function () { skdwDashLoad() })
+    .catch(function () {})
+}
+function skdwDashRender() {
+  if (!skdwDashMask) return
+  var body = skdwDashMask.querySelector('.skdw-dash-body')
+  var pill = skdwDashMask.querySelector('.skdw-dash-pill')
+  if (!body) return
+  var d = skdwDashData
+  if (!d || !d.ok) {
+    body.innerHTML = '<div class="skdw-dash-empty">' + (d && d.error ? d.error : '正在加载账本…') + '</div>'
+    return
+  }
+  if (pill) {
+    pill.className = 'skdw-dash-pill ' + (d.isPeak ? 'peak' : 'valley')
+    pill.textContent = d.isPeak ? '高峰定价' : '谷价时段'
+  }
+  var dual = d.dual || { today: {}, days7: {} }
+  var t = dual.today || {}
+  var w = dual.days7 || {}
+  body.innerHTML = ''
+
+  // 1) KPI cards
+  var kpis = document.createElement('div')
+  kpis.className = 'skdw-dash-kpis'
+  function mkKpi(cls, lbl, val, sub) {
+    var c = document.createElement('div')
+    c.className = 'skdw-dash-kpi ' + cls
+    var l = document.createElement('div')
+    l.className = 'skdw-dash-kpi-lbl'
+    l.textContent = lbl
+    var v = document.createElement('div')
+    v.className = 'skdw-dash-kpi-val'
+    v.textContent = val
+    var s = document.createElement('div')
+    s.className = 'skdw-dash-kpi-sub'
+    s.textContent = sub
+    c.appendChild(l); c.appendChild(v); c.appendChild(s)
+    return c
+  }
+  var balText = d.lastBalance !== null && isFinite(Number(d.lastBalance)) ? skdwDashFmtMoney(d.lastBalance) : '—'
+  kpis.appendChild(mkKpi(
+    'payg',
+    '官方账户余额',
+    balText,
+    '今日实扣 ' + skdwDashFmtMoney(t.observedCost || 0) + ' · 7日实扣 ' + skdwDashFmtMoney(w.observedCost || 0)
+  ))
+  kpis.appendChild(mkKpi(
+    'plan',
+    'OpenCode Go / 套餐（7日）',
+    skdwDashFmtTok(w.planTokens || 0) + ' tok',
+    '今日 ' + (t.planCalls || 0) + ' 轮 · 7日折算省 ' + skdwDashFmtMoney(w.planCost || 0)
+  ))
+  var daysLeftTxt = w.estDaysLeft !== null && isFinite(w.estDaysLeft) ? (w.estDaysLeft + ' 天') : '—'
+  kpis.appendChild(mkKpi(
+    '',
+    '按实扣预计可用',
+    daysLeftTxt,
+    '日均实扣 ' + skdwDashFmtMoney(w.avgDailyReal || 0) + ' · 旧账7日 ' + skdwDashFmtMoney(w.legacyCost || 0)
+  ))
+  body.appendChild(kpis)
+
+  // 2) Tabs
+  var tabs = document.createElement('div')
+  tabs.className = 'skdw-dash-tabs'
+  ;[
+    ['overview', '总览'],
+    ['payg', '官方充值'],
+    ['plan', 'OpenCode Go'],
+    ['events', '明细'],
+  ].forEach(function (pair) {
+    var b = document.createElement('button')
+    b.type = 'button'
+    b.className = 'skdw-dash-tab' + (skdwDashTab === pair[0] ? ' on' : '')
+    b.textContent = pair[1]
+    b.addEventListener('click', function () { skdwDashTab = pair[0]; skdwDashRender() })
+    tabs.appendChild(b)
+  })
+  body.appendChild(tabs)
+
+  function renderModelList(models, modeFilter, emptyText) {
+    var list = (models || []).filter(function (m) {
+      if (!modeFilter) return true
+      return m.billing === modeFilter
+    })
+    if (!list.length) {
+      var em = document.createElement('div')
+      em.className = 'skdw-dash-empty'
+      em.textContent = emptyText
+      return em
+    }
+    var maxC = Math.max.apply(null, list.map(function (m) { return Number(m.cost) || 0 }).concat([0.0001]))
+    var box = document.createElement('div')
+    box.style.display = 'flex'
+    box.style.flexDirection = 'column'
+    box.style.gap = '6px'
+    list.forEach(function (m) {
+      var row = document.createElement('div')
+      row.className = 'skdw-dash-row'
+      var l = document.createElement('div')
+      l.className = 'skdw-dash-row-l'
+      var mid = document.createElement('div')
+      mid.style.minWidth = '0'
+      mid.style.flex = '1'
+      var top = document.createElement('div')
+      top.style.display = 'flex'
+      top.style.alignItems = 'center'
+      top.style.gap = '6px'
+      top.appendChild(skdwDashTag(m.billing, m.provider))
+      var mn = document.createElement('span')
+      mn.className = 'skdw-dash-model'
+      mn.textContent = m.model || '未知'
+      top.appendChild(mn)
+      var bar = document.createElement('div')
+      bar.className = 'skdw-dash-ratio'
+      var fill = document.createElement('i')
+      fill.style.width = Math.max(4, Math.min(100, ((Number(m.cost) || 0) / maxC) * 100)) + '%'
+      fill.style.background = m.billing === 'plan' ? 'linear-gradient(90deg,#a78bfa,#7c3aed)' : (m.billing === 'payg' ? 'linear-gradient(90deg,#38bdf8,#2563eb)' : '#64748b')
+      bar.appendChild(fill)
+      mid.appendChild(top); mid.appendChild(bar)
+      l.appendChild(mid)
+      var r = document.createElement('div')
+      r.className = 'skdw-dash-row-r'
+      var meta = document.createElement('span')
+      meta.textContent = (m.calls || 0) + '轮 · ' + skdwDashFmtTok(m.tokens || 0)
+      var c = document.createElement('span')
+      c.className = 'skdw-dash-cost' + (m.billing === 'plan' ? ' plan' : '')
+      c.textContent = (m.billing === 'plan' ? '省 ' : '') + skdwDashFmtMoney(m.cost || 0)
+      r.appendChild(meta); r.appendChild(c)
+      row.appendChild(l); row.appendChild(r)
+      box.appendChild(row)
+    })
+    return box
+  }
+
+  if (skdwDashTab === 'overview') {
+    // 7-day stacked bar chart
+    var chartCard = document.createElement('div')
+    chartCard.className = 'skdw-dash-card'
+    var hd = document.createElement('div')
+    hd.className = 'skdw-dash-card-hd'
+    hd.innerHTML = '<span>近 7 天消耗对比</span>'
+    var lg = document.createElement('div')
+    lg.className = 'skdw-dash-legend'
+    lg.innerHTML = '<span><i class="skdw-dash-dot" style="background:#38bdf8"></i>官方实扣</span><span><i class="skdw-dash-dot" style="background:#a78bfa"></i>套餐折算</span><span><i class="skdw-dash-dot" style="background:#64748b"></i>旧记录</span>'
+    hd.appendChild(lg)
+    chartCard.appendChild(hd)
+    var days7 = (d.days7 || []).slice().reverse()
+    var maxSum = 0.0001
+    days7.forEach(function (day) {
+      var s = (Number(day.paygCost) || 0) + (Number(day.planCost) || 0) + (Number(day.legacyCost) || 0)
+      if (s > maxSum) maxSum = s
+    })
+    var bars = document.createElement('div')
+    bars.className = 'skdw-dash-bars'
+    days7.forEach(function (day) {
+      var col = document.createElement('div')
+      col.className = 'skdw-dash-barcol'
+      var p = Number(day.paygCost) || 0
+      var pl = Number(day.planCost) || 0
+      var leg = Number(day.legacyCost) || 0
+      var tot = p + pl + leg
+      var amt = document.createElement('div')
+      amt.className = 'skdw-dash-baramt'
+      amt.textContent = tot > 0 ? skdwDashFmtMoney(tot).replace('¥', '') : '0'
+      var stack = document.createElement('div')
+      stack.className = 'skdw-dash-barstack'
+      stack.title = day.date + ' | 官方: ' + skdwDashFmtMoney(p) + ' | 套餐折算: ' + skdwDashFmtMoney(pl) + ' | 旧: ' + skdwDashFmtMoney(leg)
+      ;[
+        ['legacy', leg],
+        ['plan', pl],
+        ['payg', p],
+      ].forEach(function (seg) {
+        if (seg[1] <= 0) return
+        var el = document.createElement('div')
+        el.className = 'skdw-dash-seg ' + seg[0]
+        el.style.height = Math.max(4, Math.round((seg[1] / maxSum) * 100)) + '%'
+        stack.appendChild(el)
+      })
+      var lbl = document.createElement('div')
+      lbl.className = 'skdw-dash-barlbl'
+      lbl.textContent = String(day.date || '').slice(5)
+      col.appendChild(amt); col.appendChild(stack); col.appendChild(lbl)
+      bars.appendChild(col)
+    })
+    chartCard.appendChild(bars)
+    body.appendChild(chartCard)
+
+    // Today's models
+    var todayCard = document.createElement('div')
+    todayCard.className = 'skdw-dash-card'
+    var thd = document.createElement('div')
+    thd.className = 'skdw-dash-card-hd'
+    thd.innerHTML = '<span>今日模型分布</span><span style="font-weight:500;color:#8ea3c7">' + (d.today ? d.today.date : '') + '</span>'
+    todayCard.appendChild(thd)
+    todayCard.appendChild(renderModelList(d.today && d.today.models, '', '今日暂无模型调用记录'))
+    body.appendChild(todayCard)
+
+    // Provider billing mode quick toggle
+    var provCard = document.createElement('div')
+    provCard.className = 'skdw-dash-card'
+    var phd = document.createElement('div')
+    phd.className = 'skdw-dash-card-hd'
+    phd.innerHTML = '<span>来源计费分类（点击切换）</span><span style="font-weight:500;color:#8ea3c7">区分官方实扣与订阅套餐</span>'
+    provCard.appendChild(phd)
+    var pw = document.createElement('div')
+    pw.className = 'skdw-dash-provs'
+    ;(d.providers || []).forEach(function (pr) {
+      var btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'skdw-dash-prov'
+      btn.appendChild(skdwDashTag(pr.billing, pr.id))
+      var sp = document.createElement('span')
+      sp.textContent = pr.id + ' · ' + (pr.billing === 'plan' ? '订阅套餐' : '按量充值')
+      btn.appendChild(sp)
+      btn.addEventListener('click', function () { skdwDashToggleProvider(pr.id, pr.billing) })
+      pw.appendChild(btn)
+    })
+    provCard.appendChild(pw)
+    body.appendChild(provCard)
+  } else if (skdwDashTab === 'payg' || skdwDashTab === 'plan') {
+    var mode = skdwDashTab
+    var card = document.createElement('div')
+    card.className = 'skdw-dash-card'
+    var chd = document.createElement('div')
+    chd.className = 'skdw-dash-card-hd'
+    chd.textContent = mode === 'payg' ? '今日 · 官方按量充值' : '今日 · OpenCode Go / 订阅套餐'
+    card.appendChild(chd)
+    card.appendChild(renderModelList(
+      d.today && d.today.models,
+      mode,
+      mode === 'payg' ? '今日暂无官方按量记录' : '今日暂无套餐调用记录（新发起的 opencode-go 对话会自动归类到这里）'
+    ))
+    body.appendChild(card)
+
+    var histCard = document.createElement('div')
+    histCard.className = 'skdw-dash-card'
+    var hhd = document.createElement('div')
+    hhd.className = 'skdw-dash-card-hd'
+    hhd.textContent = '近 7 天按日汇总'
+    histCard.appendChild(hhd)
+    ;(d.days7 || []).forEach(function (day) {
+      var cost = mode === 'payg' ? day.paygCost : day.planCost
+      var toks = mode === 'payg' ? day.paygTokens : day.planTokens
+      var calls = mode === 'payg' ? day.paygCalls : day.planCalls
+      var obs = mode === 'payg' ? ('实扣 ' + skdwDashFmtMoney(day.total || 0) + ' · ') : ''
+      var row = document.createElement('div')
+      row.className = 'skdw-dash-row'
+      row.innerHTML = '<div class="skdw-dash-row-l"><span class="skdw-dash-model">' + day.date + '</span></div>'
+        + '<div class="skdw-dash-row-r"><span>' + obs + (calls || 0) + '轮 · ' + skdwDashFmtTok(toks || 0) + '</span>'
+        + '<span class="skdw-dash-cost' + (mode === 'plan' ? ' plan' : '') + '">' + (mode === 'plan' ? '省 ' : '') + skdwDashFmtMoney(cost || 0) + '</span></div>'
+      histCard.appendChild(row)
+    })
+    body.appendChild(histCard)
+  } else if (skdwDashTab === 'events') {
+    var search = document.createElement('input')
+    search.type = 'search'
+    search.className = 'skdw-dash-search'
+    search.placeholder = '搜索模型名 / 来源（如 opencode-go、deepseek）/ 日期…'
+    search.value = skdwDashFilter
+    search.addEventListener('input', function () {
+      skdwDashFilter = search.value
+      var pos = search.selectionStart
+      skdwDashRender()
+      var s2 = skdwDashMask && skdwDashMask.querySelector('.skdw-dash-search')
+      if (s2) { s2.focus(); try { s2.setSelectionRange(pos, pos) } catch (err) {} }
+    })
+    body.appendChild(search)
+    var q = skdwDashFilter.trim().toLowerCase()
+    var evs = ((d.all && d.all.events) || []).filter(function (e) {
+      if (!q) return true
+      var hay = ((e.day || '') + ' ' + (e.model || '') + ' ' + (e.provider || '') + ' ' + (e.billing || '')).toLowerCase()
+      return hay.indexOf(q) >= 0
+    }).slice(0, 120)
+    if (!evs.length) {
+      var em2 = document.createElement('div')
+      em2.className = 'skdw-dash-empty'
+      em2.textContent = '没有匹配的记录'
+      body.appendChild(em2)
+    } else {
+      var curDay = ''
+      evs.forEach(function (e) {
+        if (e.day !== curDay) {
+          curDay = e.day
+          var dh = document.createElement('div')
+          dh.className = 'skdw-dash-dayhd'
+          dh.textContent = curDay
+          body.appendChild(dh)
+        }
+        var row = document.createElement('div')
+        row.className = 'skdw-dash-row'
+        var l = document.createElement('div')
+        l.className = 'skdw-dash-row-l'
+        l.appendChild(skdwDashTag(e.billing, e.provider))
+        var mn = document.createElement('span')
+        mn.className = 'skdw-dash-model'
+        mn.textContent = e.model || '未知'
+        l.appendChild(mn)
+        var r = document.createElement('div')
+        r.className = 'skdw-dash-row-r'
+        var tm = document.createElement('span')
+        try {
+          tm.textContent = new Date(e.ts).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false, hour: '2-digit', minute: '2-digit' })
+        } catch (err) { tm.textContent = '' }
+        var tk = document.createElement('span')
+        tk.textContent = skdwDashFmtTok(e.tokens || 0)
+        var co = document.createElement('span')
+        co.className = 'skdw-dash-cost' + (e.billing === 'plan' ? ' plan' : '')
+        co.textContent = (e.billing === 'plan' ? '省 ' : '') + skdwDashFmtMoney(e.cost || 0)
+        r.appendChild(tm); r.appendChild(tk); r.appendChild(co)
+        row.appendChild(l); row.appendChild(r)
+        body.appendChild(row)
+      })
+    }
+  }
+}
+function skdwDashLoad() {
+  fetch(USAGE_REC_URL, { cache: 'no-store' })
+    .then(function (r) { return r.json() })
+    .then(function (d) {
+      skdwDashData = d
+      if (d && d.ok && d.settings) usageSet = d.settings
+      skdwDashRender()
+    })
+    .catch(function () {
+      skdwDashData = { ok: false, error: '账本读取失败' }
+      skdwDashRender()
+    })
+}
+function closeUsageDashboard() {
+  if (!skdwDashMask) return
+  try { skdwDashMask.remove() } catch (err) {}
+  skdwDashMask = null
+}
+function openUsageDashboard() {
+  skdwDashEnsureStyle()
+  if (skdwDashMask) { skdwDashLoad(); return }
+  var mask = document.createElement('div')
+  mask.className = 'skdw-dash-mask'
+  var card = document.createElement('div')
+  card.className = 'skdw-dash'
+  var hd = document.createElement('div')
+  hd.className = 'skdw-dash-hd'
+  var title = document.createElement('div')
+  title.className = 'skdw-dash-title'
+  var tText = document.createElement('span')
+  tText.textContent = '守岸人记账'
+  var pill = document.createElement('span')
+  pill.className = 'skdw-dash-pill valley'
+  pill.textContent = '加载中'
+  title.appendChild(tText); title.appendChild(pill)
+  var acts = document.createElement('div')
+  acts.className = 'skdw-dash-acts'
+  var setBtn = document.createElement('button')
+  setBtn.type = 'button'
+  setBtn.className = 'skdw-dash-btn'
+  setBtn.textContent = '预警与模型设置'
+  setBtn.addEventListener('click', function () {
+    closeUsageDashboard()
+    try { menuBox.style.display = 'block' } catch (err) {}
+    toggleUsagePanel()
+  })
+  var refBtn = document.createElement('button')
+  refBtn.type = 'button'
+  refBtn.className = 'skdw-dash-btn'
+  refBtn.textContent = '刷新'
+  refBtn.addEventListener('click', function () { skdwDashLoad() })
+  var closeBtn = document.createElement('button')
+  closeBtn.type = 'button'
+  closeBtn.className = 'skdw-dash-btn skdw-dash-close'
+  closeBtn.textContent = '×'
+  closeBtn.addEventListener('click', closeUsageDashboard)
+  acts.appendChild(setBtn); acts.appendChild(refBtn); acts.appendChild(closeBtn)
+  hd.appendChild(title); hd.appendChild(acts)
+  var body = document.createElement('div')
+  body.className = 'skdw-dash-body'
+  body.innerHTML = '<div class="skdw-dash-empty">正在加载账本…</div>'
+  card.appendChild(hd); card.appendChild(body)
+  mask.appendChild(card)
+  mask.addEventListener('click', function (e) { if (e.target === mask) closeUsageDashboard() })
+  document.body.appendChild(mask)
+  skdwDashMask = mask
+  skdwDashLoad()
 }
 setInterval(function () { pollLastTurn(); pollWaitState() }, 1000)
 }

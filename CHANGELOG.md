@@ -2,6 +2,28 @@
 
 本项目从上游 `dsh-whale-widget` 0.4.2 移植并独立发展，版本号从 **1.0.0** 重新起算。
 
+## 1.3.0 — 双账本暗色记账面板、传输压缩与开屏协作
+
+### 新增
+
+- **双账本暗色毛玻璃记账面板**：点击右键菜单「- = 守岸人记账 = -」直接打开独立暗色面板（冰蓝微光描边，呼应守岸人视觉），原「预警与模型设置」收进右上角入口完整保留。
+  - 顶部 3 张 KPI 卡：官方账户余额（含今日/7 日实扣）、OpenCode Go / 套餐消耗（7 日 Token + 折算省）、按实扣预计可用天数。
+  - 4 个视图 Tab：`总览`（近 7 天堆叠对比柱状图 + 今日模型分布 + 来源计费分类一键切换）、`官方充值`、`OpenCode Go`、`明细`（实时搜索 + 按天分组）。
+- **来源与计费分类追踪**：后端事件新增 `provider` 与 `billing`（`payg` 按量充值 / `plan` 订阅套餐 / `legacy` 旧记录），默认 `opencode-go` 为订阅套餐、`deepseek` 为按量充值，可在面板中一键切换并持久化。
+- **桌面原生开屏协作**：检测到 `~/.dsh/shorekeeper-splash/splash.html` 存在时，在桌面端自动注入 `window.__dshskNativeSplash = true`，跳过挂件内黑幕与重复播放；预览按钮与 `dsh web` 浏览器端不受影响。
+
+### 优化
+
+- `/dsh-shorekeeper/widget.js` 启用 `gzip` 传输压缩 + `ETag` / `304 Not Modified`，实测传输体积 **1138.0 KB → 341.3 KB（压缩 70.0%）**。
+- `STARTUP_ASSETS`、`image.png`、`bubble-img.png` 补齐 `ETag` / `304`，`bubble-img.png` 新增 `image/webp` 支持。
+- `assets/bubble-money1.gif`（2641.0 KB）转为动图 `assets/bubble-money1.webp`（1057.5 KB，省 1.58 MB / 60%）。
+
+### 修复
+
+- 清理 `lib/index.js` 中空的 `DATA_CANDIDATES_TAIL` 及 16 处会拼出 `'undefined...'` 的失效路径兜底。
+- 移除与 `shorekeeper.png` 完全重复的 `assets/shorekeeper-alt.png`（省 504.8 KB）。
+- `tools/check.mjs` 新增 `README.md` 与 `package.json` 版本号一致性检查。
+
 ## 1.2.1 — 启动观感修复
 
 ### 修复
